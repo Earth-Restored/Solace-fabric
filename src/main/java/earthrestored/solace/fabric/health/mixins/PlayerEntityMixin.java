@@ -1,5 +1,7 @@
 package earthrestored.solace.fabric.health.mixins;
 
+import net.minecraft.component.DataComponentTypes;
+import net.minecraft.component.type.FoodComponent;
 import net.minecraft.entity.player.HungerManager;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.Item;
@@ -12,33 +14,31 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 import earthrestored.solace.fabric.boosts.BoostStatusEffects;
 
 @Mixin(PlayerEntity.class)
-public class PlayerEntityMixin
-{
+public class PlayerEntityMixin {
 	@Overwrite
-	public boolean canConsume(boolean force)
-	{
-		if (force)
-		{
+	public boolean canConsume(boolean ignoreHunger) {
+		if (ignoreHunger) {
 			return true;
-		}
-		else
-		{
+		} else {
 			return ((PlayerEntity) (Object) this).getHealth() < ((PlayerEntity) (Object) this).getMaxHealth();
 		}
 	}
 
 	@Redirect(method = "eatFood(Lnet/minecraft/world/World;Lnet/minecraft/item/ItemStack;)Lnet/minecraft/item/ItemStack;", at = @At(value = "INVOKE", target = "Lnet/minecraft/entity/player/HungerManager;eat(Lnet/minecraft/item/Item;Lnet/minecraft/item/ItemStack;)V"))
-	public void eat(HungerManager hungerManager, Item item, ItemStack itemStack)
-	{
-		if (item.isFood())
-		{
-			float health = item.getFoodComponent().getHunger();
-			if (((PlayerEntity) (Object) this).hasStatusEffect(BoostStatusEffects.EATING))
-			{
-				int level = ((PlayerEntity) (Object) this).getStatusEffect(BoostStatusEffects.EATING).getAmplifier() + 1;
-				health *= 1.0f + (level * 0.25f);
+	public void eat(HungerManager hungerManager, Item item, ItemStack itemStack) {
+		FoodComponent food = itemStack.get(DataComponentTypes.FOOD);
+
+		if (food != null) {
+			float health = food.nutrition();
+
+			PlayerEntity player = (PlayerEntity) (Object) this;
+
+			if (player.hasStatusEffect(BoostStatusEffects.EATING)) {
+				int level = player.getStatusEffect(BoostStatusEffects.EATING).getAmplifier() + 1;
+				health *= 1.0F + level * 0.25F;
 			}
-			((PlayerEntity) (Object) this).heal(health);
+
+			player.heal(health);
 		}
 	}
 }
