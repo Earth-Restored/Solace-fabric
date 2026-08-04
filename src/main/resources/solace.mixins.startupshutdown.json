@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "package": "earthrestored.solace.fabric.startupshutdown.mixins",
+  "compatibilityLevel": "JAVA_17",
+  "server": [
+    "MinecraftServerMixin",
+    "MinecraftServerMixin$ServerWorldAccessor",
+    "MinecraftDedicatedServerMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
