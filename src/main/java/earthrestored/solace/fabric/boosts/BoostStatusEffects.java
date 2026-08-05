@@ -15,23 +15,43 @@ public class BoostStatusEffects {
 	// exist in vanilla Minecraft, however this is an easier way for us to apply our
 	// own modifier strengths (which don't match the strengths available in vanilla
 	// and would otherwise require overriding vanilla anyway)
-	public static final StatusEffect ADVENTURE_XP = register("adventure_xp", new BoostStatusEffect()); // TODO
-	public static final StatusEffect DEFENSE = register("defense", new BoostStatusEffect());
+	public static final RegistryEntry.Reference<StatusEffect> ADVENTURE_XP = Registry.registerReference(
+			Registries.STATUS_EFFECT,
+			Identifier.of("solace", "adventure_xp"),
+			new BoostStatusEffect()); // TODO
+
+	public static final RegistryEntry.Reference<StatusEffect> DEFENSE = Registry.registerReference(
+			Registries.STATUS_EFFECT,
+			Identifier.of("solace", "defense"),
+			new BoostStatusEffect());
+
 	public static final RegistryEntry.Reference<StatusEffect> EATING = Registry.registerReference(
 			Registries.STATUS_EFFECT,
 			Identifier.of("solace", "eating"),
 			new BoostStatusEffect());
-	public static final StatusEffect HEALTH = register("health",
+
+	public static final RegistryEntry.Reference<StatusEffect> HEALTH = Registry.registerReference(
+			Registries.STATUS_EFFECT,
+			Identifier.of("solace", "health"),
 			new BoostStatusEffect().addAttributeModifier(EntityAttributes.GENERIC_MAX_HEALTH,
-					"605079D4-5315-4FFE-8C3F-5174D4A47CC3", 0.1, EntityAttributeModifier.Operation.MULTIPLY_BASE));
-	public static final StatusEffect MINING_SPEED = register("mining_speed", new BoostStatusEffect());
-	public static final StatusEffect STRENGTH = register("strength",
-			new BoostStatusEffect().addAttributeModifier(EntityAttributes.GENERIC_ATTACK_DAMAGE,
-					"EE3B2C55-D31A-4C03-82A5-346B69F2096B", 0.25, EntityAttributeModifier.Operation.MULTIPLY_BASE));
+					"605079D4-5315-4FFE-8C3F-5174D4A47CC3", 0.1,
+					EntityAttributeModifier.Operation.ADD_MULTIPLIED_BASE));
+
+	public static final RegistryEntry.Reference<StatusEffect> MINING_SPEED = Registry.registerReference(
+			Registries.STATUS_EFFECT,
+			Identifier.of("solace", "mining_speed"),
+			new BoostStatusEffect());
+
+	public static final RegistryEntry.Reference<StatusEffect> STRENGTH = Registry.registerReference(
+			Registries.STATUS_EFFECT,
+			Identifier.of("solace", "strength"),
+			new BoostStatusEffect().addAttributeModifier(EntityAttributes.GENERIC_MAX_HEALTH,
+					"EE3B2C55-D31A-4C03-82A5-346B69F2096B", 0.25,
+					EntityAttributeModifier.Operation.ADD_MULTIPLIED_BASE));
 
 	@NotNull
 	private static StatusEffect register(@NotNull String id, @NotNull StatusEffect statusEffect) {
-		return Registry.register(Registries.STATUS_EFFECT, "solace:" + id, statusEffect);
+		return Registry.register(Registries.STATUS_EFFECT, Identifier.of("solace", id), statusEffect);
 	}
 
 	public static void init() {

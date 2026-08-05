@@ -24,8 +24,8 @@ public class PlayerEntityMixin {
 		}
 	}
 
-	@Redirect(method = "eatFood(Lnet/minecraft/world/World;Lnet/minecraft/item/ItemStack;)Lnet/minecraft/item/ItemStack;", at = @At(value = "INVOKE", target = "Lnet/minecraft/entity/player/HungerManager;eat(Lnet/minecraft/item/Item;Lnet/minecraft/item/ItemStack;)V"))
-	public void eat(HungerManager hungerManager, Item item, ItemStack itemStack) {
+	@Redirect(method = "eatFood(Lnet/minecraft/world/World;Lnet/minecraft/item/ItemStack;)Lnet/minecraft/item/ItemStack;", at = @At(value = "INVOKE", target = "Lnet/minecraft/entity/player/HungerManager;eat(Lnet/minecraft/item/ItemStack;)V"))
+	public void eat(HungerManager hungerManager, ItemStack itemStack) {
 		FoodComponent food = itemStack.get(DataComponentTypes.FOOD);
 
 		if (food != null) {

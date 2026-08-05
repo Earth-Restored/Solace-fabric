@@ -48,6 +48,8 @@ tasks.withType(JavaCompile).configureEach {
 
 shadowJar {
     configurations = [project.configurations.shadow]
+    
+    mergeServiceFiles()
 }
 
 remapJar {
