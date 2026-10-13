@@ -1,0 +1,288 @@
+package earthrestored.solace.fabric.dimension;
+
+import com.google.gson.Gson;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.world.ServerWorld;
+import net.minecraft.util.Identifier;
+import net.minecraft.util.WorldSavePath;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.GameRules;
+import net.minecraft.world.dimension.DimensionTypes;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+import xyz.nucleoid.fantasy.Fantasy;
+import xyz.nucleoid.fantasy.RuntimeWorldConfig;
+import xyz.nucleoid.fantasy.RuntimeWorldHandle;
+import xyz.nucleoid.fantasy.util.VoidChunkGenerator;
+
+import earthrestored.solace.buildplate.connector.model.CreateDimensionRequest;
+import earthrestored.solace.buildplate.connector.model.InventoryType;
+import earthrestored.solace.buildplate.connector.model.RequestWithInstanceId;
+import earthrestored.solace.buildplate.connector.model.UnloadDimensionRequest;
+import earthrestored.solace.buildplate.connector.model.WorldSavedMessage;
+import earthrestored.solace.eventbus.client.MessagePayload;
+import earthrestored.solace.eventbus.client.RequestEvent;
+import earthrestored.solace.eventbus.client.RequestHandler;
+import earthrestored.solace.eventbus.client.RequestListener;
+import earthrestored.solace.fabric.Main;
+import earthrestored.solace.fabric.eventbus.EventBusHelper;
+import earthrestored.solace.fabric.startupshutdown.mixins.MinecraftServerMixin;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.util.Base64;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+import java.util.zip.ZipOutputStream;
+
+public class BuildplateDimensionManager {
+	public static final String CENTRAL_QUEUE = "buildplates";
+
+	private final MinecraftServer server;
+	private final EventBusHelper eventBusHelper;
+	private RequestHandler requestHandler;
+
+	private final Map<String, DimensionContext> dimensions = new ConcurrentHashMap<>();
+
+	public record DimensionContext(
+			@NotNull String instanceId,
+			@NotNull RuntimeWorldHandle handle,
+			boolean survival,
+			boolean night,
+			boolean saveEnabled,
+			@NotNull InventoryType inventoryType) {
+	}
+
+	public BuildplateDimensionManager(@NotNull MinecraftServer server, @NotNull EventBusHelper eventBusHelper) {
+		this.server = server;
+		this.eventBusHelper = eventBusHelper;
+	}
+
+	public void init() {
+		this.requestHandler = this.eventBusHelper.addRequestHandler(new RequestListener() {
+			@Override
+			public MessagePayload request(@NotNull RequestEvent request) {
+				Gson gson = new Gson();
+				switch (request.type()) {
+					case "createDimension" -> {
+						CreateDimensionRequest createReq;
+						try {
+							String json = ((MessagePayload.StringPayload) request.data()).data();
+							createReq = gson.fromJson(json, CreateDimensionRequest.class);
+						} catch (Exception e) {
+							Main.LOGGER.error("Failed to parse createDimension request", e);
+							return null;
+						}
+
+						boolean success = handleCreateDimension(createReq);
+						return new MessagePayload.StringPayload(gson.toJson(success));
+					}
+					case "unloadDimension" -> {
+						UnloadDimensionRequest unloadReq;
+						try {
+							String json = ((MessagePayload.StringPayload) request.data()).data();
+							unloadReq = gson.fromJson(json, UnloadDimensionRequest.class);
+						} catch (Exception e) {
+							Main.LOGGER.error("Failed to parse unloadDimension request", e);
+							return null;
+						}
+
+						boolean success = handleUnloadDimension(unloadReq);
+						return new MessagePayload.StringPayload(gson.toJson(success));
+					}
+					default -> {
+						return null;
+					}
+				}
+			}
+
+			@Override
+			public void error() {
+				Main.LOGGER.error("EventBus RequestListener error occurred");
+			}
+		});
+		Main.LOGGER.info("BuildplateDimensionManager initialized and listening for dimension requests");
+	}
+
+	public boolean handleCreateDimension(@NotNull CreateDimensionRequest request) {
+		Main.LOGGER.info("Creating dimension for buildplate instance: {}", request.instanceId());
+		try {
+			File worldDir = this.server.getSavePath(WorldSavePath.ROOT).toFile();
+			File dimDir = new File(worldDir, "dimensions/solace/buildplate_" + request.instanceId());
+			File regionDir = new File(dimDir, "region");
+			File entitiesDir = new File(dimDir, "entities");
+			regionDir.mkdirs();
+			entitiesDir.mkdirs();
+
+			if (request.serverDataBase64() != null && !request.serverDataBase64().isEmpty()) {
+				byte[] serverData = Base64.getDecoder().decode(request.serverDataBase64());
+				try (ZipInputStream zipIn = new ZipInputStream(new ByteArrayInputStream(serverData))) {
+					ZipEntry entry;
+					while ((entry = zipIn.getNextEntry()) != null) {
+						if (entry.isDirectory()) {
+							continue;
+						}
+						File targetFile = new File(dimDir, entry.getName());
+						File parent = targetFile.getParentFile();
+						if (parent != null) {
+							parent.mkdirs();
+						}
+						try (FileOutputStream fos = new FileOutputStream(targetFile)) {
+							zipIn.transferTo(fos);
+						}
+						zipIn.closeEntry();
+					}
+				}
+			}
+
+			CompletableFuture<RuntimeWorldHandle> future = new CompletableFuture<>();
+			this.server.submit(() -> {
+				try {
+					RuntimeWorldConfig config = new RuntimeWorldConfig()
+							.setGenerator(new VoidChunkGenerator(this.server))
+							.setDimensionType(DimensionTypes.OVERWORLD)
+							.setDifficulty(Difficulty.NORMAL)
+							.setShouldTickTime(false)
+							.setTimeOfDay(request.night() ? 18000L : 6000L)
+							.setMirrorOverworldGameRules(true)
+							.setGameRule(GameRules.DO_DAYLIGHT_CYCLE, false)
+							.setGameRule(GameRules.DO_WEATHER_CYCLE, false)
+							.setGameRule(GameRules.DO_MOB_SPAWNING, false)
+							.setGameRule(GameRules.KEEP_INVENTORY, true)
+							.setFlat(true);
+
+					Identifier worldId = Identifier.of("solace", "buildplate_" + request.instanceId());
+					RuntimeWorldHandle handle = Fantasy.get(this.server).getOrOpenPersistentWorld(worldId, config);
+					future.complete(handle);
+				} catch (Exception e) {
+					future.completeExceptionally(e);
+				}
+			});
+
+			RuntimeWorldHandle handle = future.get();
+			this.dimensions.put(request.instanceId(), new DimensionContext(
+					request.instanceId(),
+					handle,
+					request.survival(),
+					request.night(),
+					request.saveEnabled(),
+					request.inventoryType()));
+
+			Main.LOGGER.info("Dimension solace:buildplate_{} created successfully", request.instanceId());
+			return true;
+		} catch (Exception e) {
+			Main.LOGGER.error("Failed to create dimension for instance " + request.instanceId(), e);
+			return false;
+		}
+	}
+
+	public boolean handleUnloadDimension(@NotNull UnloadDimensionRequest request) {
+		Main.LOGGER.info("Unloading dimension for buildplate instance: {}, save={}", request.instanceId(),
+				request.save());
+		DimensionContext context = this.dimensions.get(request.instanceId());
+		if (context == null) {
+			Main.LOGGER.warn("Dimension for instance {} not found to unload", request.instanceId());
+			return false;
+		}
+
+		if (request.save() && context.saveEnabled()) {
+			saveBuildplate(request.instanceId());
+		}
+
+		this.server.submit(() -> {
+			context.handle().delete();
+			this.dimensions.remove(request.instanceId());
+		});
+
+		return true;
+	}
+
+	public boolean saveBuildplate(@NotNull String instanceId) {
+		DimensionContext context = this.dimensions.get(instanceId);
+		if (context == null) {
+			return false;
+		}
+
+		ServerWorld serverWorld = context.handle().asWorld();
+		if (serverWorld == null) {
+			return false;
+		}
+
+		CompletableFuture<Void> saveFuture = new CompletableFuture<>();
+		this.server.submit(() -> {
+			try {
+				serverWorld.save(null, true, false);
+				serverWorld.getChunkManager().threadedAnvilChunkStorage.completeAll();
+				((MinecraftServerMixin.ServerWorldAccessor) serverWorld).getEntityManager().flush();
+				saveFuture.complete(null);
+			} catch (Exception e) {
+				saveFuture.completeExceptionally(e);
+			}
+		});
+
+		try {
+			saveFuture.get();
+		} catch (Exception exception) {
+			Main.LOGGER.error("Failed to flush server world for instance " + instanceId, exception);
+			return false;
+		}
+
+		File worldDir = this.server.getSavePath(WorldSavePath.ROOT).toFile();
+		File dimDir = new File(worldDir, "dimensions/solace/buildplate_" + instanceId);
+
+		byte[] data;
+		try (ByteArrayOutputStream byteArrayOutputStream = new ByteArrayOutputStream();
+				ZipOutputStream zipOutputStream = new ZipOutputStream(byteArrayOutputStream)) {
+			for (String dirName : new String[] { "region", "entities" }) {
+				File dir = new File(dimDir, dirName);
+				for (String regionName : new String[] { "r.0.0.mca", "r.0.-1.mca", "r.-1.0.mca", "r.-1.-1.mca" }) {
+					File file = new File(dir, regionName);
+					if (!file.exists()) {
+						continue;
+					}
+					ZipEntry zipEntry = new ZipEntry(dirName + "/" + regionName);
+					zipEntry.setMethod(ZipEntry.DEFLATED);
+					zipOutputStream.putNextEntry(zipEntry);
+					try (FileInputStream fileInputStream = new FileInputStream(file)) {
+						fileInputStream.transferTo(zipOutputStream);
+					}
+					zipOutputStream.closeEntry();
+				}
+			}
+			zipOutputStream.finish();
+			data = byteArrayOutputStream.toByteArray();
+		} catch (IOException exception) {
+			Main.LOGGER.error("Could not get saved world data for instance " + instanceId, exception);
+			return false;
+		}
+
+		Main.LOGGER.info("Sending saved world data for instance {}", instanceId);
+		try {
+			this.eventBusHelper.doRequestSync(CENTRAL_QUEUE, "saved", new RequestWithInstanceId<>(instanceId,
+					new WorldSavedMessage(Base64.getEncoder().encodeToString(data))));
+			Main.LOGGER.info("World data saved successfully for instance {}", instanceId);
+			return true;
+		} catch (Exception exception) {
+			Main.LOGGER.error("Failed to send saved world data for instance " + instanceId, exception);
+			return false;
+		}
+	}
+
+	@Nullable
+	public DimensionContext getDimension(@NotNull String instanceId) {
+		return this.dimensions.get(instanceId);
+	}
+
+	public void close() {
+		if (this.requestHandler != null) {
+			this.requestHandler.close();
+		}
+	}
+}

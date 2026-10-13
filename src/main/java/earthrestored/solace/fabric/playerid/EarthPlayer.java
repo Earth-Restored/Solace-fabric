@@ -2,8 +2,12 @@ package earthrestored.solace.fabric.playerid;
 
 import org.jetbrains.annotations.Nullable;
 
-public interface EarthPlayer
-{
+import earthrestored.solace.buildplate.connector.model.PlayerInstanceInfoResponse;
+
+public interface EarthPlayer {
 	@Nullable
 	String getEarthPlayerId();
+
+	@Nullable
+	PlayerInstanceInfoResponse getPlayerInstanceInfo();
 }

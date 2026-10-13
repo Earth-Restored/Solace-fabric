@@ -6,6 +6,8 @@ import org.jetbrains.annotations.NotNull;
 import earthrestored.solace.eventbus.client.EventBusClient;
 import earthrestored.solace.eventbus.client.MessagePayload;
 import earthrestored.solace.eventbus.client.Publisher;
+import earthrestored.solace.eventbus.client.RequestHandler;
+import earthrestored.solace.eventbus.client.RequestListener;
 import earthrestored.solace.eventbus.client.RequestSender;
 
 import java.util.concurrent.CompletableFuture;
@@ -34,8 +36,12 @@ public final class EventBusHelper {
 		this.eventBusClient.close();
 	}
 
-	public void publishJson(@NotNull String type, Object messageObject) {
-		CompletableFuture<Boolean> completableFuture = this.publisher.publishAsync(this.queueName, type,
+	public String getQueueName() {
+		return this.queueName;
+	}
+
+	public void publishJson(@NotNull String queueName, @NotNull String type, Object messageObject) {
+		CompletableFuture<Boolean> completableFuture = this.publisher.publishAsync(queueName, type,
 				new Gson().newBuilder().serializeNulls().create().toJson(messageObject));
 		boolean success;
 		for (;;) {
@@ -53,13 +59,18 @@ public final class EventBusHelper {
 		}
 	}
 
+	public void publishJson(@NotNull String type, Object messageObject) {
+		this.publishJson(this.queueName, type, messageObject);
+	}
+
 	@NotNull
-	public <T> CompletableFuture<T> doRequestResponseAsync(@NotNull String requestType, Object requestObject,
+	public <T> CompletableFuture<T> doRequestResponseAsync(@NotNull String queueName, @NotNull String requestType,
+			Object requestObject,
 			@NotNull Class<T> responseClass) {
 		CompletableFuture<T> completableFuture = new CompletableFuture<>();
 
 		Gson gson = new Gson().newBuilder().serializeNulls().create();
-		this.requestSender.requestAsync(this.queueName, requestType, gson.toJson(requestObject))
+		this.requestSender.requestAsync(queueName, requestType, gson.toJson(requestObject))
 				.thenAccept(responseMessage -> {
 					if (responseMessage == null) {
 						completableFuture.completeExceptionally(new EventBusException("Did not receive response"));
@@ -78,9 +89,16 @@ public final class EventBusHelper {
 		return completableFuture;
 	}
 
-	public <T> T doRequestResponseSync(@NotNull String requestType, Object requestObject,
+	@NotNull
+	public <T> CompletableFuture<T> doRequestResponseAsync(@NotNull String requestType, Object requestObject,
 			@NotNull Class<T> responseClass) {
-		CompletableFuture<T> completableFuture = this.doRequestResponseAsync(requestType, requestObject, responseClass);
+		return this.doRequestResponseAsync(this.queueName, requestType, requestObject, responseClass);
+	}
+
+	public <T> T doRequestResponseSync(@NotNull String queueName, @NotNull String requestType, Object requestObject,
+			@NotNull Class<T> responseClass) {
+		CompletableFuture<T> completableFuture = this.doRequestResponseAsync(queueName, requestType, requestObject,
+				responseClass);
 		for (;;) {
 			try {
 				T response = completableFuture.get();
@@ -95,6 +113,50 @@ public final class EventBusHelper {
 				continue;
 			}
 		}
+	}
+
+	public void doRequestSync(@NotNull String queueName, @NotNull String requestType, Object requestObject) {
+		CompletableFuture<Boolean> completableFuture = new CompletableFuture<>();
+
+		Gson gson = new Gson().newBuilder().serializeNulls().create();
+		this.requestSender.requestAsync(queueName, requestType, gson.toJson(requestObject))
+				.thenAccept(responseMessage -> {
+					if (responseMessage != null) {
+						completableFuture.complete(true);
+					} else {
+						completableFuture.complete(false);
+					}
+				}).exceptionally(throwable -> {
+					completableFuture.complete(false);
+					return null;
+				});
+
+		boolean success;
+		for (;;) {
+			try {
+				success = completableFuture.get();
+				break;
+			} catch (ExecutionException exception) {
+				throw new AssertionError(exception);
+			} catch (InterruptedException exception) {
+				continue;
+			}
+		}
+		if (!success) {
+			throw new EventBusException("Request failed: " + requestType);
+		}
+	}
+
+	public void doRequestSync(@NotNull String requestType, Object requestObject) {
+		this.doRequestSync(this.queueName, requestType, requestObject);
+	}
+
+	public RequestHandler addRequestHandler(@NotNull String queueName, @NotNull RequestListener listener) {
+		return this.eventBusClient.addRequestHandler(queueName, listener);
+	}
+
+	public RequestHandler addRequestHandler(@NotNull RequestListener listener) {
+		return this.addRequestHandler(this.queueName, listener);
 	}
 
 	public static final class EventBusException extends RuntimeException {
