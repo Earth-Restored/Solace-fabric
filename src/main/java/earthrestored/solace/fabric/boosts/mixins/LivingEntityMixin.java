@@ -10,28 +10,21 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
 @Mixin(LivingEntity.class)
-public class LivingEntityMixin
-{
+public class LivingEntityMixin {
 	@ModifyReturnValue(method = "modifyAppliedDamage(Lnet/minecraft/entity/damage/DamageSource;F)F", at = @At(value = "RETURN"))
-	private float modifyAppliedDamage(float damage, DamageSource damageSource)
-	{
-		if (damage <= 0.0f)
-		{
+	private float modifyAppliedDamage(float damage, DamageSource damageSource) {
+		if (damage <= 0.0f) {
 			return damage;
 		}
-		if (damageSource.isIn(DamageTypeTags.BYPASSES_EFFECTS))
-		{
+		if (damageSource.isIn(DamageTypeTags.BYPASSES_EFFECTS)) {
 			return damage;
 		}
 
-		if (((LivingEntity) (Object) this).hasStatusEffect(BoostStatusEffects.DEFENSE))
-		{
+		if (((LivingEntity) (Object) this).hasStatusEffect(BoostStatusEffects.DEFENSE)) {
 			int level = ((LivingEntity) (Object) this).getStatusEffect(BoostStatusEffects.DEFENSE).getAmplifier() + 1;
 			damage *= 1.0f - (level * 0.25f);
 			return damage;
-		}
-		else
-		{
+		} else {
 			return damage;
 		}
 	}

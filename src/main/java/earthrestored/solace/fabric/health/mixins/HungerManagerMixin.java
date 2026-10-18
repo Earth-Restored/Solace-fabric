@@ -6,11 +6,9 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 
 @Mixin(HungerManager.class)
-public class HungerManagerMixin
-{
+public class HungerManagerMixin {
 	@Overwrite
-	public void update(PlayerEntity player)
-	{
+	public void update(PlayerEntity player) {
 		// empty
 	}
 }

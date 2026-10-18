@@ -14,21 +14,19 @@ import java.util.Properties;
 import java.util.function.Function;
 
 @Mixin(ServerPropertiesHandler.class)
-public class ServerPropertiesHandlerMixin implements EventBusServerPropertiesHandler
-{
+public class ServerPropertiesHandlerMixin implements EventBusServerPropertiesHandler {
 	private String eventBusAddress;
 	private String eventBusQueueName;
 
 	@Inject(method = "<init>", at = @At(value = "TAIL"))
-	private void init(Properties properties, CallbackInfo callbackInfo)
-	{
+	private void init(Properties properties, CallbackInfo callbackInfo) {
 		this.eventBusAddress = ((AbstractPropertiesHandlerAccessor) this).callGetString("solace-event-bus-address", "");
-		this.eventBusQueueName = ((AbstractPropertiesHandlerAccessor) this).callGetString("solace-event-bus-queue-name", "");
+		this.eventBusQueueName = ((AbstractPropertiesHandlerAccessor) this).callGetString("solace-event-bus-queue-name",
+				"");
 	}
 
 	@Mixin(AbstractPropertiesHandler.class)
-	public interface AbstractPropertiesHandlerAccessor
-	{
+	public interface AbstractPropertiesHandlerAccessor {
 		@Invoker("get")
 		<T> T callGet(String key, Function<String, T> parser, T defaultValue);
 
@@ -37,14 +35,12 @@ public class ServerPropertiesHandlerMixin implements EventBusServerPropertiesHan
 	}
 
 	@Override
-	public String getEventBusAddress()
-	{
+	public String getEventBusAddress() {
 		return this.eventBusAddress;
 	}
 
 	@Override
-	public String getEventBusQueueName()
-	{
+	public String getEventBusQueueName() {
 		return this.eventBusQueueName;
 	}
 }

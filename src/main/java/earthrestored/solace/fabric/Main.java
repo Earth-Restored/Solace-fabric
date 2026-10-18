@@ -8,25 +8,21 @@ import org.slf4j.LoggerFactory;
 
 import earthrestored.solace.fabric.boosts.BoostStatusEffects;
 
-public class Main implements ModInitializer, DedicatedServerModInitializer, ClientModInitializer
-{
+public class Main implements ModInitializer, DedicatedServerModInitializer, ClientModInitializer {
 	public static final Logger LOGGER = LoggerFactory.getLogger("solace");
 
 	@Override
-	public void onInitialize()
-	{
+	public void onInitialize() {
 		BoostStatusEffects.init();
 	}
 
 	@Override
-	public void onInitializeServer()
-	{
+	public void onInitializeServer() {
 		// empty
 	}
 
 	@Override
-	public void onInitializeClient()
-	{
+	public void onInitializeClient() {
 		// empty
 	}
 }
