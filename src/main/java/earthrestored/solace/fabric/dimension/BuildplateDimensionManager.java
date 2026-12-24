@@ -66,6 +66,7 @@ public class BuildplateDimensionManager {
 	}
 
 	public void init() {
+		earthrestored.solace.fabric.adventure.AdventureChestBreakHandler.register(this, this.eventBusHelper);
 		this.requestHandler = this.eventBusHelper.addRequestHandler(new RequestListener() {
 			@Override
 			public MessagePayload request(@NotNull RequestEvent request) {
