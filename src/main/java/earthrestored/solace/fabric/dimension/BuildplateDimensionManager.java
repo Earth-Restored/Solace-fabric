@@ -5,9 +5,13 @@ import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.block.BlockState;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
+import net.minecraft.text.Text;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.Hand;
 import net.minecraft.util.Identifier;
@@ -36,6 +40,9 @@ import earthrestored.solace.fabric.Main;
 import earthrestored.solace.fabric.adventure.AdventureChestBreakHandler;
 import earthrestored.solace.fabric.adventure.AdventureRuntime;
 import earthrestored.solace.fabric.adventure.BannerMessagePayload;
+import earthrestored.solace.fabric.adventure.GuestJoinRequestPayload;
+import earthrestored.solace.fabric.adventure.GuestJoinResponsePayload;
+import earthrestored.solace.fabric.adventure.MultiplayerUpdatePayload;
 import earthrestored.solace.fabric.eventbus.EventBusHelper;
 import earthrestored.solace.fabric.startupshutdown.mixins.MinecraftServerMixin;
 
@@ -98,9 +105,53 @@ public class BuildplateDimensionManager {
 	public void init() {
 		activeInstance = this;
 		BannerMessagePayload.register();
+		MultiplayerUpdatePayload.register();
+		GuestJoinRequestPayload.register();
+		GuestJoinResponsePayload.register();
 		AdventureChestBreakHandler.register(this, this.eventBusHelper);
 		if (!hooksRegistered) {
 			hooksRegistered = true;
+			ServerPlayNetworking.registerGlobalReceiver(GuestJoinResponsePayload.ID, (payload, context) -> {
+				ServerPlayerEntity host = context.player();
+				String guestId = payload.guestPlayerId();
+				boolean allowed = payload.allowed();
+				if (allowed || guestId == null || guestId.isEmpty()) {
+					return;
+				}
+				host.getServer().execute(() -> {
+					ServerWorld world = host.getServerWorld();
+					for (ServerPlayerEntity p : world.getPlayers()) {
+						if (p != host && (guestId.equalsIgnoreCase(p.getUuidAsString()) || guestId.equalsIgnoreCase(p.getName().getString()))) {
+							Main.LOGGER.info("Host {} declined guest {}; disconnecting guest", host.getName().getString(), p.getName().getString());
+							p.networkHandler.disconnect(Text.literal("Host declined join request"));
+							break;
+						}
+					}
+				});
+			});
+			ServerPlayConnectionEvents.JOIN.register((handler, sender, srv) -> {
+				ServerPlayerEntity joined = handler.getPlayer();
+				ServerWorld world = joined.getServerWorld();
+				BuildplateDimensionManager manager = activeInstance;
+				if (manager != null) {
+					if (manager.getAdventureRuntime(world) != null) {
+						MultiplayerUpdatePayload.broadcastForWorld(world, null);
+					}
+					if (world.getPlayers().size() > 1) {
+						ServerPlayerEntity host = world.getPlayers().get(0);
+						if (host != joined) {
+							GuestJoinRequestPayload.send(host, joined.getUuidAsString(), joined.getName().getString());
+						}
+					}
+				}
+			});
+			ServerPlayConnectionEvents.DISCONNECT.register((handler, srv) -> {
+				ServerWorld world = handler.getPlayer().getServerWorld();
+				BuildplateDimensionManager manager = activeInstance;
+				if (manager != null && manager.getAdventureRuntime(world) != null) {
+					MultiplayerUpdatePayload.broadcastForWorld(world, handler.getPlayer());
+				}
+			});
 			ServerTickEvents.END_WORLD_TICK.register(world -> {
 				BuildplateDimensionManager manager = activeInstance;
 				AdventureRuntime runtime = manager != null ? manager.getAdventureRuntime(world) : null;
