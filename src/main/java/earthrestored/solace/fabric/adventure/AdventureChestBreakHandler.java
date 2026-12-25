@@ -164,6 +164,11 @@ public final class AdventureChestBreakHandler {
 				}
 				sendItemAwardedPayload(p, reward);
 			}
+
+			AdventureRuntime runtime = dimensionManager.getAdventureRuntime(serverWorld);
+			if (runtime != null) {
+				runtime.onChestOpened(chestRarity != null ? chestRarity : resp.chestRarity());
+			}
 		});
 	}
 

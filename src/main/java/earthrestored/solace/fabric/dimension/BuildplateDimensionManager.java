@@ -1,10 +1,18 @@
 package earthrestored.solace.fabric.dimension;
 
 import com.google.gson.Gson;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
+import net.fabricmc.fabric.api.event.player.UseBlockCallback;
+import net.minecraft.block.BlockState;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.world.ServerWorld;
+import net.minecraft.util.ActionResult;
+import net.minecraft.util.Hand;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.WorldSavePath;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.GameRules;
 import net.minecraft.world.dimension.DimensionTypes;
@@ -25,6 +33,9 @@ import earthrestored.solace.eventbus.client.RequestEvent;
 import earthrestored.solace.eventbus.client.RequestHandler;
 import earthrestored.solace.eventbus.client.RequestListener;
 import earthrestored.solace.fabric.Main;
+import earthrestored.solace.fabric.adventure.AdventureChestBreakHandler;
+import earthrestored.solace.fabric.adventure.AdventureRuntime;
+import earthrestored.solace.fabric.adventure.BannerMessagePayload;
 import earthrestored.solace.fabric.eventbus.EventBusHelper;
 import earthrestored.solace.fabric.startupshutdown.mixins.MinecraftServerMixin;
 
@@ -57,16 +68,75 @@ public class BuildplateDimensionManager {
 			boolean survival,
 			boolean night,
 			boolean saveEnabled,
-			@NotNull InventoryType inventoryType) {
+			@NotNull InventoryType inventoryType,
+			@Nullable AdventureRuntime adventureRuntime) {
 	}
+
+	private static boolean hooksRegistered = false;
+	private static volatile BuildplateDimensionManager activeInstance = null;
 
 	public BuildplateDimensionManager(@NotNull MinecraftServer server, @NotNull EventBusHelper eventBusHelper) {
 		this.server = server;
 		this.eventBusHelper = eventBusHelper;
 	}
 
+	public static void notifyBlockChanged(@NotNull ServerWorld world, @NotNull BlockPos pos, @NotNull BlockState oldState, @NotNull BlockState newState) {
+		BuildplateDimensionManager manager = activeInstance;
+		if (manager == null) {
+			return;
+		}
+		AdventureRuntime runtime = manager.getAdventureRuntime(world);
+		if (runtime == null) {
+			return;
+		}
+		runtime.onBlockStateChanged(pos, oldState, newState);
+		if (oldState.isAir() && !newState.isAir()) {
+			runtime.onBlockPlaced(pos, newState);
+		}
+	}
+
 	public void init() {
-		earthrestored.solace.fabric.adventure.AdventureChestBreakHandler.register(this, this.eventBusHelper);
+		activeInstance = this;
+		BannerMessagePayload.register();
+		AdventureChestBreakHandler.register(this, this.eventBusHelper);
+		if (!hooksRegistered) {
+			hooksRegistered = true;
+			ServerTickEvents.END_WORLD_TICK.register(world -> {
+				BuildplateDimensionManager manager = activeInstance;
+				AdventureRuntime runtime = manager != null ? manager.getAdventureRuntime(world) : null;
+				if (runtime != null) {
+					runtime.tick();
+				}
+			});
+			PlayerBlockBreakEvents.AFTER.register((world, player, pos, state, blockEntity) -> {
+				if (world instanceof ServerWorld serverWorld) {
+					BuildplateDimensionManager manager = activeInstance;
+					AdventureRuntime runtime = manager != null ? manager.getAdventureRuntime(serverWorld) : null;
+					if (runtime != null) {
+						runtime.onBlockBroken(pos, state);
+					}
+				}
+			});
+			UseBlockCallback.EVENT.register((player, world, hand, hitResult) -> {
+				if (hand == Hand.MAIN_HAND && world instanceof ServerWorld serverWorld) {
+					BuildplateDimensionManager manager = activeInstance;
+					AdventureRuntime runtime = manager != null ? manager.getAdventureRuntime(serverWorld) : null;
+					if (runtime != null) {
+						runtime.onInteract(hitResult.getBlockPos(), serverWorld.getBlockState(hitResult.getBlockPos()));
+					}
+				}
+				return ActionResult.PASS;
+			});
+			ServerLivingEntityEvents.AFTER_DEATH.register((entity, damageSource) -> {
+				if (entity.getWorld() instanceof ServerWorld serverWorld) {
+					BuildplateDimensionManager manager = activeInstance;
+					AdventureRuntime runtime = manager != null ? manager.getAdventureRuntime(serverWorld) : null;
+					if (runtime != null) {
+						runtime.onEntityKilled(entity);
+					}
+				}
+			});
+		}
 		this.requestHandler = this.eventBusHelper.addRequestHandler(new RequestListener() {
 			@Override
 			public MessagePayload request(@NotNull RequestEvent request) {
@@ -168,13 +238,22 @@ public class BuildplateDimensionManager {
 			});
 
 			RuntimeWorldHandle handle = future.get();
+			AdventureRuntime adventureRuntime = null;
+			if (request.adventureConfig() != null) {
+				adventureRuntime = new AdventureRuntime(
+						request.instanceId(),
+						handle.asWorld(),
+						request.adventureConfig().adventureLogicJson(),
+						request.adventureConfig().shutdownTimeEpochMs());
+			}
 			this.dimensions.put(request.instanceId(), new DimensionContext(
 					request.instanceId(),
 					handle,
 					request.survival(),
 					request.night(),
 					request.saveEnabled(),
-					request.inventoryType()));
+					request.inventoryType(),
+					adventureRuntime));
 
 			Main.LOGGER.info("Dimension solace:buildplate_{} created successfully", request.instanceId());
 			return true;
@@ -281,7 +360,20 @@ public class BuildplateDimensionManager {
 		return this.dimensions.get(instanceId);
 	}
 
+	@Nullable
+	public AdventureRuntime getAdventureRuntime(@NotNull ServerWorld world) {
+		String path = world.getRegistryKey().getValue().getPath();
+		if (!path.startsWith("buildplate_")) {
+			return null;
+		}
+		DimensionContext ctx = this.dimensions.get(path.substring("buildplate_".length()));
+		return ctx != null ? ctx.adventureRuntime() : null;
+	}
+
 	public void close() {
+		if (activeInstance == this) {
+			activeInstance = null;
+		}
 		if (this.requestHandler != null) {
 			this.requestHandler.close();
 		}

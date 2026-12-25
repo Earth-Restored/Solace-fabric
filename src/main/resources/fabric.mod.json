@@ -20,6 +20,7 @@
     ]
   },
   "mixins": [
+    "solace.mixins.adventure.json",
     "solace.mixins.boosts.json",
     "solace.mixins.eventbus.json",
     "solace.mixins.health.json",

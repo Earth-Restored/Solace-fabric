@@ -1,0 +1,11 @@
+{
+  "required": true,
+  "package": "earthrestored.solace.fabric.adventure.mixins",
+  "compatibilityLevel": "JAVA_21",
+  "server": [
+    "ServerWorldBlockChangeMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
