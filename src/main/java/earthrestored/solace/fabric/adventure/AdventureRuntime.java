@@ -245,10 +245,12 @@ public final class AdventureRuntime {
 							msg,
 							Collections.emptyList(),
 							Collections.emptyList(),
-							0,
+							5,
 							1,
 							0,
-							threshold <= 5 ? 1.0f : 3.0f);
+							threshold <= 5 ? 1.5f : 5.0f);
+					Main.LOGGER.info("Sending adventure countdown banner '{}' to {} player(s) in instance {}",
+							msg, this.world.getPlayers().size(), this.instanceId);
 					for (ServerPlayerEntity player : this.world.getPlayers()) {
 						BannerMessagePayload.send(player, payload);
 					}
@@ -638,8 +640,8 @@ public final class AdventureRuntime {
 							action.message,
 							action.parameters != null ? action.parameters : Collections.emptyList(),
 							Collections.emptyList(),
-							action.bannerType != null ? action.bannerType : 0,
-							action.bannerPriority != null ? action.bannerPriority : 0,
+							action.bannerType != null ? action.bannerType : 5,
+							action.bannerPriority != null ? action.bannerPriority : 1,
 							action.bannerStyle != null ? action.bannerStyle : 0,
 							action.durationSeconds != null ? action.durationSeconds : 3.0f);
 					for (ServerPlayerEntity player : this.world.getPlayers()) {

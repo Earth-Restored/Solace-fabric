@@ -56,7 +56,10 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.List;
+import java.util.UUID;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -370,14 +373,68 @@ public class BuildplateDimensionManager {
 			return false;
 		}
 
+		// Disconnect any players still inside this dimension before deleting it
+		CompletableFuture<List<java.util.UUID>> disconnectFuture = new CompletableFuture<>();
+		this.server.submit(() -> {
+			try {
+				List<java.util.UUID> disconnectedIds = new ArrayList<>();
+				ServerWorld world = context.handle().asWorld();
+				if (world != null) {
+					for (ServerPlayerEntity player : new ArrayList<>(world.getPlayers())) {
+						disconnectedIds.add(player.getUuid());
+						player.networkHandler.disconnect(Text.literal("Adventure expired"));
+					}
+				}
+				disconnectFuture.complete(disconnectedIds);
+			} catch (Exception e) {
+				disconnectFuture.completeExceptionally(e);
+			}
+		});
+
+		try {
+			List<java.util.UUID> disconnectedIds = disconnectFuture.get();
+			if (!disconnectedIds.isEmpty()) {
+				long deadline = System.currentTimeMillis() + 2000L;
+				while (System.currentTimeMillis() < deadline) {
+					boolean anyOnline = false;
+					for (java.util.UUID uuid : disconnectedIds) {
+						if (this.server.getPlayerManager().getPlayer(uuid) != null) {
+							anyOnline = true;
+							break;
+						}
+					}
+					if (!anyOnline) {
+						break;
+					}
+					Thread.sleep(50L);
+				}
+				// Give Fountain-bridge a brief window to finish its onPlayerDisconnected RPC before ApiServer removes the instance.
+				Thread.sleep(500L);
+			}
+		} catch (Exception e) {
+			Main.LOGGER.warn("Error while disconnecting players before unloading instance " + request.instanceId(), e);
+		}
+
 		if (request.save() && context.saveEnabled()) {
 			saveBuildplate(request.instanceId());
 		}
 
+		CompletableFuture<Void> deleteFuture = new CompletableFuture<>();
 		this.server.submit(() -> {
-			context.handle().delete();
-			this.dimensions.remove(request.instanceId());
+			try {
+				context.handle().delete();
+				this.dimensions.remove(request.instanceId());
+				deleteFuture.complete(null);
+			} catch (Exception e) {
+				deleteFuture.completeExceptionally(e);
+			}
 		});
+
+		try {
+			deleteFuture.get();
+		} catch (Exception e) {
+			Main.LOGGER.error("Failed to delete dimension for instance " + request.instanceId(), e);
+		}
 
 		return true;
 	}
