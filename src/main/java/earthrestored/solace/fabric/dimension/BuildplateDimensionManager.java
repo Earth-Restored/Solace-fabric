@@ -97,6 +97,10 @@ public class BuildplateDimensionManager {
 		this.eventBusHelper = eventBusHelper;
 	}
 
+	public static @Nullable BuildplateDimensionManager getActiveInstance() {
+		return activeInstance;
+	}
+
 	public static void notifyBlockChanged(@NotNull ServerWorld world, @NotNull BlockPos pos, @NotNull BlockState oldState, @NotNull BlockState newState) {
 		BuildplateDimensionManager manager = activeInstance;
 		if (manager == null) {

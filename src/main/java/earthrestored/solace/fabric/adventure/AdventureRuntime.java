@@ -103,6 +103,76 @@ public final class AdventureRuntime {
 		}
 	}
 
+	@NotNull
+	public String getDebugSummary() {
+		int ruleCount = this.definition != null && this.definition.rules != null ? this.definition.rules.size() : 0;
+		long remainingSec = this.shutdownTimeEpochMs != null
+				? Math.max(0L, (this.shutdownTimeEpochMs - System.currentTimeMillis()) / 1000L)
+				: -1L;
+		return String.format(Locale.ROOT,
+				"Instance=%s rules=%d firedOnce=%s flags=%s counters=%s timers=%s remainingSec=%d",
+				this.instanceId, ruleCount, this.firedOnceRules, this.flags, this.counters, this.timers.keySet(), remainingSec);
+	}
+
+	public boolean forceTriggerRule(@NotNull String ruleId, boolean checkConditions) {
+		if (this.definition == null || this.definition.rules == null) {
+			return false;
+		}
+		for (AdventureLogicDefinition.Rule rule : this.definition.rules) {
+			if (ruleId.equals(rule.id)) {
+				if (checkConditions && !this.checkConditions(rule.conditions)) {
+					return false;
+				}
+				if (rule.actions != null) {
+					for (AdventureLogicDefinition.Action action : rule.actions) {
+						this.executeAction(action);
+					}
+				}
+				if (rule.once) {
+					this.firedOnceRules.add(ruleId);
+				}
+				return true;
+			}
+		}
+		return false;
+	}
+
+	public void setFlag(@NotNull String name, boolean value) {
+		this.flags.put(name, value);
+	}
+
+	public boolean getFlag(@NotNull String name) {
+		return this.flags.getOrDefault(name, false);
+	}
+
+	public void setCounter(@NotNull String name, int value) {
+		this.counters.put(name, value);
+	}
+
+	public int getCounter(@NotNull String name) {
+		return this.counters.getOrDefault(name, 0);
+	}
+
+	public void startTimer(@NotNull String timerId, int delayTicks, int repeatTicks) {
+		this.timers.put(timerId, new TimerState(delayTicks, repeatTicks));
+	}
+
+	public boolean hasTimer(@NotNull String timerId) {
+		return this.timers.containsKey(timerId);
+	}
+
+	boolean evaluateConditionForTest(@Nullable AdventureLogicDefinition.Condition cond) {
+		return this.evaluateCondition(cond);
+	}
+
+	void executeActionsForTest(@Nullable List<AdventureLogicDefinition.Action> actions) {
+		if (actions != null) {
+			for (AdventureLogicDefinition.Action action : actions) {
+				this.executeAction(action);
+			}
+		}
+	}
+
 	public void tick() {
 		this.tickCounter++;
 
