@@ -12,7 +12,7 @@ import earthrestored.solace.fabric.dimension.BuildplateDimensionManager;
 
 @Mixin(ServerWorld.class)
 public abstract class ServerWorldBlockChangeMixin {
-	@Inject(method = "onBlockChanged", at = @At("TAIL"))
+	@Inject(method = "onBlockChanged", at = @At("HEAD"))
 	private void solace$onBlockChanged(BlockPos pos, BlockState oldBlock, BlockState newBlock, CallbackInfo ci) {
 		BuildplateDimensionManager.notifyBlockChanged((ServerWorld) (Object) this, pos, oldBlock, newBlock);
 	}

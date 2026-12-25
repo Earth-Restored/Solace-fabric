@@ -174,21 +174,16 @@ public final class AdventureChestBreakHandler {
 
 	private static void sendItemAwardedPayload(@NotNull ServerPlayerEntity player, @NotNull AdventureChestPlayerReward reward) {
 		List<ItemAwardedEntry> entries = new ArrayList<>();
-		UUID zeroUuid = new UUID(0L, 0L);
 
-		if (reward.rubies() > 0) {
-			entries.add(new ItemAwardedEntry(0, reward.rubies(), zeroUuid));
-		}
-		if (reward.xp() > 0) {
-			entries.add(new ItemAwardedEntry(1, reward.xp(), zeroUuid));
-		}
 		if (reward.items() != null) {
 			for (ChestRewardItem item : reward.items()) {
 				entries.add(new ItemAwardedEntry(2, item.count(), UUID.fromString(item.itemUuid())));
 			}
 		}
 
-		ServerPlayNetworking.send(player, new ItemAwardedPayload("", "", "ui.toast.challenge_complete", entries));
+		if (!entries.isEmpty()) {
+			ServerPlayNetworking.send(player, new ItemAwardedPayload("", "", "ui.toast.challenge_complete", entries));
+		}
 	}
 
 	@Nullable

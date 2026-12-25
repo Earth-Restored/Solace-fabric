@@ -10,6 +10,7 @@ import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.mob.HostileEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NbtCompound;
 import net.minecraft.particle.ParticleEffect;
 import net.minecraft.particle.ParticleType;
 import net.minecraft.registry.Registries;
@@ -575,6 +576,27 @@ public final class AdventureRuntime {
 						BannerMessagePayload.send(player, payload);
 					}
 				}
+				case "set_mud_pig_dried" -> {
+					boolean dried = action.value == null || action.value;
+					List<? extends Entity> entities;
+					if (action.region != null && action.region.length == 2) {
+						entities = this.world.getOtherEntities(null, this.toBox(action.region));
+					} else {
+						List<Entity> all = new ArrayList<>();
+						for (Entity e : this.world.iterateEntities()) {
+							all.add(e);
+						}
+						entities = all;
+					}
+					for (Entity e : entities) {
+						if (e.isAlive() && matchesId(Registries.ENTITY_TYPE.getId(e.getType()), "genoa:mud_pig")) {
+							NbtCompound nbt = new NbtCompound();
+							e.writeNbt(nbt);
+							nbt.putBoolean("Dried", dried);
+							e.readNbt(nbt);
+						}
+					}
+				}
 				case "run_command" -> {
 					if (action.command == null || action.command.isBlank()) {
 						return;
@@ -634,6 +656,14 @@ public final class AdventureRuntime {
 		}
 		if (filter.tag != null && !entity.getCommandTags().contains(filter.tag)) {
 			return false;
+		}
+		if (filter.muddy != null) {
+			NbtCompound nbt = new NbtCompound();
+			entity.writeNbt(nbt);
+			boolean isMuddy = !nbt.getBoolean("Dried");
+			if (isMuddy != filter.muddy) {
+				return false;
+			}
 		}
 		if (filter.region != null && !this.toBox(filter.region).contains(entity.getPos())) {
 			return false;

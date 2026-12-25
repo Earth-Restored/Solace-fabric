@@ -8,6 +8,9 @@ import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.block.BlockState;
+import net.minecraft.entity.Entity;
+import net.minecraft.network.packet.s2c.play.WorldTimeUpdateS2CPacket;
+import net.minecraft.registry.Registries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
@@ -44,6 +47,7 @@ import earthrestored.solace.fabric.adventure.GuestJoinRequestPayload;
 import earthrestored.solace.fabric.adventure.GuestJoinResponsePayload;
 import earthrestored.solace.fabric.adventure.MultiplayerUpdatePayload;
 import earthrestored.solace.fabric.eventbus.EventBusHelper;
+import earthrestored.solace.fabric.playerid.EarthPlayer;
 import earthrestored.solace.fabric.startupshutdown.mixins.MinecraftServerMixin;
 
 import java.io.ByteArrayInputStream;
@@ -79,6 +83,12 @@ public class BuildplateDimensionManager {
 			@Nullable AdventureRuntime adventureRuntime) {
 	}
 
+	private record AdventureMobKilledRequest(
+			String instanceId,
+			String killerPlayerId,
+			String entityId) {
+	}
+
 	private static boolean hooksRegistered = false;
 	private static volatile BuildplateDimensionManager activeInstance = null;
 
@@ -104,6 +114,11 @@ public class BuildplateDimensionManager {
 
 	public void init() {
 		activeInstance = this;
+		ServerWorld overworld = this.server.getOverworld();
+		if (overworld != null) {
+			overworld.getGameRules().get(GameRules.DO_DAYLIGHT_CYCLE).set(false, this.server);
+			overworld.setTimeOfDay(6000L);
+		}
 		BannerMessagePayload.register();
 		MultiplayerUpdatePayload.register();
 		GuestJoinRequestPayload.register();
@@ -134,6 +149,11 @@ public class BuildplateDimensionManager {
 				ServerWorld world = joined.getServerWorld();
 				BuildplateDimensionManager manager = activeInstance;
 				if (manager != null) {
+					DimensionContext ctx = manager.getDimension(world);
+					if (ctx != null) {
+						long targetTime = ctx.night() ? 18000L : 6000L;
+						joined.networkHandler.sendPacket(new WorldTimeUpdateS2CPacket(world.getTime(), targetTime, false));
+					}
 					if (manager.getAdventureRuntime(world) != null) {
 						MultiplayerUpdatePayload.broadcastForWorld(world, null);
 					}
@@ -184,6 +204,29 @@ public class BuildplateDimensionManager {
 					AdventureRuntime runtime = manager != null ? manager.getAdventureRuntime(serverWorld) : null;
 					if (runtime != null) {
 						runtime.onEntityKilled(entity);
+						if (!(entity instanceof ServerPlayerEntity)) {
+							Entity attacker = damageSource.getAttacker();
+							if (!(attacker instanceof ServerPlayerEntity)) {
+								attacker = entity.getPrimeAdversary();
+							}
+							if (attacker instanceof ServerPlayerEntity killer) {
+								String killerPlayerId = ((EarthPlayer) killer).getEarthPlayerId();
+								String worldPath = serverWorld.getRegistryKey().getValue().getPath();
+								if (killerPlayerId != null && !killerPlayerId.isEmpty() && worldPath.startsWith("buildplate_")) {
+									String instanceId = worldPath.substring("buildplate_".length());
+									String entityId = Registries.ENTITY_TYPE.getId(entity.getType()).toString();
+									EventBusHelper helper = manager.eventBusHelper;
+									CompletableFuture.runAsync(() -> {
+										try {
+											helper.doRequestSync(CENTRAL_QUEUE, "adventureMobKilled",
+													new AdventureMobKilledRequest(instanceId, killerPlayerId, entityId));
+										} catch (Exception e) {
+											Main.LOGGER.warn("Failed to report adventure mob kill {} for instance {}", entityId, instanceId, e);
+										}
+									});
+								}
+							}
+						}
 					}
 				}
 			});
@@ -409,6 +452,15 @@ public class BuildplateDimensionManager {
 	@Nullable
 	public DimensionContext getDimension(@NotNull String instanceId) {
 		return this.dimensions.get(instanceId);
+	}
+
+	@Nullable
+	public DimensionContext getDimension(@NotNull ServerWorld world) {
+		String path = world.getRegistryKey().getValue().getPath();
+		if (!path.startsWith("buildplate_")) {
+			return null;
+		}
+		return this.dimensions.get(path.substring("buildplate_".length()));
 	}
 
 	@Nullable

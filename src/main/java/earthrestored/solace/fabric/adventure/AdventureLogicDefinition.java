@@ -38,6 +38,7 @@ public final class AdventureLogicDefinition {
 		public String entityType;
 		public String tag;
 		public Boolean hostileOnly;
+		public Boolean muddy;
 		public int[][] region;
 	}
 
