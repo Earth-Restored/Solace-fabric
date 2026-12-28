@@ -54,6 +54,7 @@ public final class AdventureLogicDefinition {
 		public EntityFilter filter;
 		public String timerId;
 		public String rarity;
+		public String item;
 	}
 
 	public static final class PatternEntry {

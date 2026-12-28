@@ -335,6 +335,12 @@ public final class AdventureRuntime {
 		});
 	}
 
+	public void onItemConsumed(@NotNull Item item) {
+		Identifier itemId = Registries.ITEM.getId(item);
+		this.dispatchRules(rule -> "on_item_consumed".equals(rule.trigger.type)
+				&& (rule.trigger.item == null || matchesId(itemId, rule.trigger.item)));
+	}
+
 	@FunctionalInterface
 	private interface TriggerMatcher {
 		boolean matches(AdventureLogicDefinition.Rule rule);
@@ -395,6 +401,11 @@ public final class AdventureRuntime {
 				boolean actual = this.flags.getOrDefault(cond.flag, false);
 				boolean expected = cond.value != null && cond.value;
 				yield actual == expected;
+			}
+			case "player_health_full" -> {
+				boolean isFull = !this.world.getPlayers().isEmpty() && this.world.getPlayers().stream().allMatch(p -> p.getHealth() >= p.getMaxHealth());
+				boolean expected = cond.value == null || cond.value;
+				yield isFull == expected;
 			}
 			case "counter_compare" -> {
 				int actual = this.counters.getOrDefault(cond.counter, 0);

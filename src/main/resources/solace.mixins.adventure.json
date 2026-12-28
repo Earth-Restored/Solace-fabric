@@ -3,7 +3,8 @@
   "package": "earthrestored.solace.fabric.adventure.mixins",
   "compatibilityLevel": "JAVA_21",
   "server": [
-    "ServerWorldBlockChangeMixin"
+    "ServerWorldBlockChangeMixin",
+    "PlayerEatFoodMixin"
   ],
   "injectors": {
     "defaultRequire": 1

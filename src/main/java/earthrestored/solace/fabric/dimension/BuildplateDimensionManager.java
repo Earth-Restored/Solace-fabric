@@ -9,6 +9,7 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.block.BlockState;
 import net.minecraft.entity.Entity;
+import net.minecraft.item.ItemStack;
 import net.minecraft.network.packet.s2c.play.WorldTimeUpdateS2CPacket;
 import net.minecraft.registry.Registries;
 import net.minecraft.server.MinecraftServer;
@@ -117,6 +118,18 @@ public class BuildplateDimensionManager {
 		if (oldState.isAir() && !newState.isAir()) {
 			runtime.onBlockPlaced(pos, newState);
 		}
+	}
+
+	public static void notifyItemConsumed(@NotNull ServerWorld world, @NotNull ItemStack stack) {
+		BuildplateDimensionManager manager = activeInstance;
+		if (manager == null || stack.isEmpty()) {
+			return;
+		}
+		AdventureRuntime runtime = manager.getAdventureRuntime(world);
+		if (runtime == null) {
+			return;
+		}
+		runtime.onItemConsumed(stack.getItem());
 	}
 
 	public void init() {
