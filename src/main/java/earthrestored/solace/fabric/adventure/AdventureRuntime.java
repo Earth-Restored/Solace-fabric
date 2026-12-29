@@ -45,6 +45,7 @@ import java.util.Set;
 
 public final class AdventureRuntime {
 	private static final int[] COUNTDOWN_SECONDS = { 60, 30, 10, 5, 4, 3, 2, 1 };
+	private static final Set<String> ALLOWED_COMMANDS = Set.of("summon", "setblock", "fill", "particle", "playsound");
 
 	private static final class TimerState {
 		int remainingTicks;
@@ -681,7 +682,8 @@ public final class AdventureRuntime {
 					}
 				}
 				case "run_command" -> {
-					if (action.command == null || action.command.isBlank()) {
+					if (!isAllowedAdventureCommand(action.command)) {
+						Main.LOGGER.warn("Ignoring disallowed 'run_command' adventure action '{}' in instance {}", action.command, this.instanceId);
 						return;
 					}
 					ServerCommandSource source = new ServerCommandSource(
@@ -689,7 +691,7 @@ public final class AdventureRuntime {
 							Vec3d.of(this.origin),
 							Vec2f.ZERO,
 							this.world,
-							4,
+							2,
 							"AdventureRuntime",
 							Text.literal("AdventureRuntime"),
 							this.world.getServer(),
@@ -701,6 +703,25 @@ public final class AdventureRuntime {
 		} catch (Exception e) {
 			Main.LOGGER.error("Failed executing adventure action {} in instance {}", action.type, this.instanceId, e);
 		}
+	}
+
+	static boolean isAllowedAdventureCommand(@Nullable String command) {
+		if (command == null) {
+			return false;
+		}
+		String trimmed = command.trim();
+		if (trimmed.isEmpty() || trimmed.indexOf('\n') >= 0 || trimmed.indexOf('\r') >= 0) {
+			return false;
+		}
+		if (trimmed.startsWith("/")) {
+			trimmed = trimmed.substring(1).trim();
+		}
+		if (trimmed.isEmpty()) {
+			return false;
+		}
+		int spaceIndex = trimmed.indexOf(' ');
+		String rootCommand = (spaceIndex >= 0 ? trimmed.substring(0, spaceIndex) : trimmed).toLowerCase(Locale.ROOT);
+		return ALLOWED_COMMANDS.contains(rootCommand);
 	}
 
 	private boolean matchesBlockTarget(@Nullable int[] pos, @Nullable int[][] region, @Nullable String blockFilter, @NotNull BlockPos actualPos, @NotNull Identifier actualId) {

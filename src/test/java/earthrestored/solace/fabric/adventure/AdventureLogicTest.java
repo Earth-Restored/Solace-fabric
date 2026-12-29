@@ -165,4 +165,46 @@ class AdventureLogicTest {
 		assertTrue(runtime.forceTriggerRule("gated_rule", true));
 		assertTrue(runtime.getFlag("done"));
 	}
+
+	@Test
+	void runCommandAllowlistPermitsSafeWorldCommandsOnly() {
+		assertTrue(AdventureRuntime.isAllowedAdventureCommand("summon minecraft:skeleton 0.5 35 5.5 {Health:10f}"));
+		assertTrue(AdventureRuntime.isAllowedAdventureCommand("/summon minecraft:zombie 0 35 5"));
+		assertTrue(AdventureRuntime.isAllowedAdventureCommand("setblock 0 35 0 minecraft:air"));
+		assertTrue(AdventureRuntime.isAllowedAdventureCommand("fill 0 35 0 2 35 2 minecraft:stone"));
+		assertTrue(AdventureRuntime.isAllowedAdventureCommand("particle minecraft:poof 0 35 5"));
+		assertTrue(AdventureRuntime.isAllowedAdventureCommand("playsound minecraft:entity.zombie.ambient master @a"));
+
+		assertFalse(AdventureRuntime.isAllowedAdventureCommand(null));
+		assertFalse(AdventureRuntime.isAllowedAdventureCommand(""));
+		assertFalse(AdventureRuntime.isAllowedAdventureCommand("/"));
+		assertFalse(AdventureRuntime.isAllowedAdventureCommand("/stop"));
+		assertFalse(AdventureRuntime.isAllowedAdventureCommand("op player"));
+		assertFalse(AdventureRuntime.isAllowedAdventureCommand("execute in minecraft:overworld run summon minecraft:zombie"));
+		assertFalse(AdventureRuntime.isAllowedAdventureCommand("gamemode creative @a"));
+		assertFalse(AdventureRuntime.isAllowedAdventureCommand("give @a minecraft:diamond 64"));
+		assertFalse(AdventureRuntime.isAllowedAdventureCommand("kill @a"));
+		assertFalse(AdventureRuntime.isAllowedAdventureCommand("summon minecraft:zombie 0 35 0\nstop"));
+
+		String json = """
+				{
+				  "version": 1,
+				  "rules": [
+				    {
+				      "id": "cmd_rule",
+				      "once": true,
+				      "trigger": { "type": "on_start" },
+				      "actions": [
+				        { "type": "run_command", "command": "/stop" },
+				        { "type": "set_flag", "flag": "after_cmd", "value": true }
+				      ]
+				    }
+				  ]
+				}
+				""";
+
+		AdventureRuntime runtime = new AdventureRuntime("test-cmd", null, json, null);
+		assertDoesNotThrow(() -> runtime.forceTriggerRule("cmd_rule", false));
+		assertTrue(runtime.getFlag("after_cmd"));
+	}
 }
