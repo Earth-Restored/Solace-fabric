@@ -64,6 +64,7 @@ import java.util.UUID;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
@@ -296,11 +297,23 @@ public class BuildplateDimensionManager {
 		Main.LOGGER.info("BuildplateDimensionManager initialized and listening for dimension requests");
 	}
 
+	private static final Pattern ALLOWED_WORLD_ENTRY_PATTERN = Pattern.compile("^(region|entities)/r\\.-?\\d+\\.-?\\d+\\.mca$");
+	private static final int MAX_WORLD_ZIP_ENTRIES = 128;
+	private static final long MAX_WORLD_ZIP_EXTRACTED_BYTES = 64L * 1024L * 1024L;
+
 	public boolean handleCreateDimension(@NotNull CreateDimensionRequest request) {
-		Main.LOGGER.info("Creating dimension for buildplate instance: {}", request.instanceId());
+		String instanceId = request.instanceId();
+		try {
+			UUID.fromString(instanceId);
+		} catch (IllegalArgumentException | NullPointerException exception) {
+			Main.LOGGER.error("Rejecting createDimension with invalid instanceId '{}'", instanceId);
+			return false;
+		}
+
+		Main.LOGGER.info("Creating dimension for buildplate instance: {}", instanceId);
 		try {
 			File worldDir = this.server.getSavePath(WorldSavePath.ROOT).toFile();
-			File dimDir = new File(worldDir, "dimensions/solace/buildplate_" + request.instanceId());
+			File dimDir = new File(worldDir, "dimensions/solace/buildplate_" + instanceId);
 			File regionDir = new File(dimDir, "region");
 			File entitiesDir = new File(dimDir, "entities");
 			regionDir.mkdirs();
@@ -308,23 +321,7 @@ public class BuildplateDimensionManager {
 
 			if (request.serverDataBase64() != null && !request.serverDataBase64().isEmpty()) {
 				byte[] serverData = Base64.getDecoder().decode(request.serverDataBase64());
-				try (ZipInputStream zipIn = new ZipInputStream(new ByteArrayInputStream(serverData))) {
-					ZipEntry entry;
-					while ((entry = zipIn.getNextEntry()) != null) {
-						if (entry.isDirectory()) {
-							continue;
-						}
-						File targetFile = new File(dimDir, entry.getName());
-						File parent = targetFile.getParentFile();
-						if (parent != null) {
-							parent.mkdirs();
-						}
-						try (FileOutputStream fos = new FileOutputStream(targetFile)) {
-							zipIn.transferTo(fos);
-						}
-						zipIn.closeEntry();
-					}
-				}
+				extractWorldZipSafely(serverData, dimDir, MAX_WORLD_ZIP_EXTRACTED_BYTES, MAX_WORLD_ZIP_ENTRIES);
 			}
 
 			CompletableFuture<RuntimeWorldHandle> future = new CompletableFuture<>();
@@ -545,6 +542,52 @@ public class BuildplateDimensionManager {
 		}
 		DimensionContext ctx = this.dimensions.get(path.substring("buildplate_".length()));
 		return ctx != null ? ctx.adventureRuntime() : null;
+	}
+
+	static void extractWorldZipSafely(byte[] serverData, File dimDir, long maxExtractedBytes, int maxEntries) throws IOException {
+		String canonicalBase = dimDir.getCanonicalPath();
+		String canonicalBaseWithSep = canonicalBase.endsWith(File.separator) ? canonicalBase : canonicalBase + File.separator;
+		long totalBytes = 0L;
+		int entryCount = 0;
+		byte[] buffer = new byte[8192];
+
+		try (ZipInputStream zipIn = new ZipInputStream(new ByteArrayInputStream(serverData))) {
+			ZipEntry entry;
+			while ((entry = zipIn.getNextEntry()) != null) {
+				entryCount++;
+				if (entryCount > maxEntries) {
+					throw new IOException("World archive exceeds maximum entry count");
+				}
+				if (entry.isDirectory()) {
+					zipIn.closeEntry();
+					continue;
+				}
+				String normalizedName = entry.getName().replace('\\', '/');
+				if (!ALLOWED_WORLD_ENTRY_PATTERN.matcher(normalizedName).matches()) {
+					zipIn.closeEntry();
+					continue;
+				}
+				File targetFile = new File(dimDir, normalizedName);
+				if (!targetFile.getCanonicalPath().startsWith(canonicalBaseWithSep)) {
+					throw new IOException("Zip entry resolves outside dimension directory: " + entry.getName());
+				}
+				File parent = targetFile.getParentFile();
+				if (parent != null) {
+					parent.mkdirs();
+				}
+				try (FileOutputStream outputStream = new FileOutputStream(targetFile)) {
+					int bytesRead;
+					while ((bytesRead = zipIn.read(buffer)) != -1) {
+						totalBytes += bytesRead;
+						if (totalBytes > maxExtractedBytes) {
+							throw new IOException("World archive exceeds maximum uncompressed size");
+						}
+						outputStream.write(buffer, 0, bytesRead);
+					}
+				}
+				zipIn.closeEntry();
+			}
+		}
 	}
 
 	public void close() {
