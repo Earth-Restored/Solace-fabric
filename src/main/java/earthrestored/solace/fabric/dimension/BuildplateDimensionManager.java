@@ -156,6 +156,10 @@ public class BuildplateDimensionManager {
 				}
 				host.getServer().execute(() -> {
 					ServerWorld world = host.getServerWorld();
+					if (world.getPlayers().isEmpty() || world.getPlayers().get(0) != host) {
+						Main.LOGGER.warn("Ignoring GuestJoinResponsePayload from non-host player {}", host.getName().getString());
+						return;
+					}
 					for (ServerPlayerEntity p : world.getPlayers()) {
 						if (p != host && (guestId.equalsIgnoreCase(p.getUuidAsString()) || guestId.equalsIgnoreCase(p.getName().getString()))) {
 							Main.LOGGER.info("Host {} declined guest {}; disconnecting guest", host.getName().getString(), p.getName().getString());

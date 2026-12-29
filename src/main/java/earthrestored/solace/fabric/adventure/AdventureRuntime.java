@@ -523,6 +523,11 @@ public final class AdventureRuntime {
 					}
 					BlockPos min = this.toMinPos(action.region);
 					BlockPos max = this.toMaxPos(action.region);
+					long volume = (long) (max.getX() - min.getX() + 1) * (max.getY() - min.getY() + 1) * (max.getZ() - min.getZ() + 1);
+					if (volume <= 0 || volume > 32768) {
+						Main.LOGGER.warn("Ignoring adventure fill action with excessive volume {}", volume);
+						return;
+					}
 					for (BlockPos p : BlockPos.iterate(min, max)) {
 						this.world.setBlockState(p.toImmutable(), state);
 					}
@@ -537,6 +542,11 @@ public final class AdventureRuntime {
 					}
 					BlockPos min = this.toMinPos(action.region);
 					BlockPos max = this.toMaxPos(action.region);
+					long volume = (long) (max.getX() - min.getX() + 1) * (max.getY() - min.getY() + 1) * (max.getZ() - min.getZ() + 1);
+					if (volume <= 0 || volume > 32768) {
+						Main.LOGGER.warn("Ignoring adventure replace_blocks action with excessive volume {}", volume);
+						return;
+					}
 					for (BlockPos p : BlockPos.iterate(min, max)) {
 						BlockState existing = this.world.getBlockState(p);
 						if (matchesId(Registries.BLOCK.getId(existing.getBlock()), action.from)) {
@@ -553,7 +563,7 @@ public final class AdventureRuntime {
 						Main.LOGGER.warn("Unknown entity type in adventure logic: {}", action.entity);
 						return;
 					}
-					int count = action.count != null && action.count > 0 ? action.count : 1;
+					int count = action.count != null && action.count > 0 ? Math.min(action.count, 32) : 1;
 					BlockPos pos = this.toWorldPos(action.pos);
 					for (int i = 0; i < count; i++) {
 						Entity entity = optType.get().create(this.world);
