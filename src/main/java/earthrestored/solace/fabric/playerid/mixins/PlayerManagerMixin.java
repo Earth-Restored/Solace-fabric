@@ -8,6 +8,7 @@ import net.minecraft.server.PlayerManager;
 import net.minecraft.server.network.ConnectedClientData;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
+import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 import net.minecraft.world.GameMode;
 import net.minecraft.world.World;
@@ -27,24 +28,36 @@ import earthrestored.solace.buildplate.connector.model.PlayerInstanceInfoRespons
 
 @Mixin(PlayerManager.class)
 public class PlayerManagerMixin {
-	@Inject(method = "onPlayerConnect(Lnet/minecraft/network/ClientConnection;Lnet/minecraft/server/network/ServerPlayerEntity;Lnet/minecraft/server/network/ConnectedClientData;)V", at = @At(value = "HEAD"))
-	private void onPlayerConnectHead(ClientConnection clientConnection, ServerPlayerEntity serverPlayerEntity,
-			ConnectedClientData connectedClientData, CallbackInfo callbackInfo) {
+	@Inject(method = "onPlayerConnect(Lnet/minecraft/network/ClientConnection;Lnet/minecraft/server/network/ServerPlayerEntity;Lnet/minecraft/server/network/ConnectedClientData;)V", at = @At(value = "HEAD"), cancellable = true)
+	private void onPlayerConnectHead(ClientConnection clientConnection, ServerPlayerEntity serverPlayerEntity, ConnectedClientData connectedClientData, CallbackInfo callbackInfo) {
 		FindPlayerIdRequest findPlayerIdRequest = new FindPlayerIdRequest(
 				serverPlayerEntity.getGameProfile().getId().toString(), serverPlayerEntity.getGameProfile().getName());
 		PlayerInstanceInfoResponse playerInstanceInfoResponse = ((EventBusMinecraftServer) serverPlayerEntity.server)
 				.getEventBusHelper().doRequestResponseSync("buildplates", "findPlayerInstance", findPlayerIdRequest,
 						PlayerInstanceInfoResponse.class);
 
-		if (playerInstanceInfoResponse != null) {
-			String earthPlayerId = serverPlayerEntity.getGameProfile().getName();
-			((SetEarthPlayer) serverPlayerEntity).setEarthPlayerId(earthPlayerId);
-			((SetEarthPlayer) serverPlayerEntity).setPlayerInstanceInfo(playerInstanceInfoResponse);
-			serverPlayerEntity.refreshPositionAndAngles(0.0, 69.0, 0.0, 0.0f, 0.0f);
-		} else {
-			Main.LOGGER.warn("Solace player instance info not found for {} {}",
+		if (playerInstanceInfoResponse == null) {
+			Main.LOGGER.warn("Rejecting player {} {}: no active Solace instance found",
 					serverPlayerEntity.getName().getString(), serverPlayerEntity.getGameProfile().getId().toString());
+			clientConnection.disconnect(Text.literal("No active buildplate instance found"));
+			callbackInfo.cancel();
+			return;
 		}
+
+		RegistryKey<World> dimensionKey = RegistryKey.of(RegistryKeys.WORLD,
+				Identifier.of("solace", "buildplate_" + playerInstanceInfoResponse.instanceId()));
+		if (serverPlayerEntity.server.getWorld(dimensionKey) == null) {
+			Main.LOGGER.error("Rejecting player {}: target dimension {} not found",
+					serverPlayerEntity.getName().getString(), dimensionKey.getValue());
+			clientConnection.disconnect(Text.literal("Target buildplate dimension not found"));
+			callbackInfo.cancel();
+			return;
+		}
+
+		String earthPlayerId = serverPlayerEntity.getGameProfile().getName();
+		((SetEarthPlayer) serverPlayerEntity).setEarthPlayerId(earthPlayerId);
+		((SetEarthPlayer) serverPlayerEntity).setPlayerInstanceInfo(playerInstanceInfoResponse);
+		serverPlayerEntity.refreshPositionAndAngles(0.0, 69.0, 0.0, 0.0f, 0.0f);
 	}
 
 	@Redirect(method = "onPlayerConnect(Lnet/minecraft/network/ClientConnection;Lnet/minecraft/server/network/ServerPlayerEntity;Lnet/minecraft/server/network/ConnectedClientData;)V", at = @At(value = "INVOKE", target = "Lnet/minecraft/server/MinecraftServer;getWorld(Lnet/minecraft/registry/RegistryKey;)Lnet/minecraft/server/world/ServerWorld;"))
