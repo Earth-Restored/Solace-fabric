@@ -25,7 +25,8 @@
     "solace.mixins.eventbus.json",
     "solace.mixins.health.json",
     "solace.mixins.playerid.json",
-    "solace.mixins.startupshutdown.json"
+    "solace.mixins.startupshutdown.json",
+    "solace.mixins.stats.json"
   ],
   "depends": {
     "fabricloader": ">=0.15.0",

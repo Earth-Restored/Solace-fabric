@@ -50,6 +50,7 @@ import earthrestored.solace.fabric.adventure.MultiplayerUpdatePayload;
 import earthrestored.solace.fabric.eventbus.EventBusHelper;
 import earthrestored.solace.fabric.playerid.EarthPlayer;
 import earthrestored.solace.fabric.startupshutdown.mixins.MinecraftServerMixin;
+import earthrestored.solace.fabric.stats.PlayerSessionStatsTracker;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -96,6 +97,7 @@ public class BuildplateDimensionManager {
 
 	private static boolean hooksRegistered = false;
 	private static volatile BuildplateDimensionManager activeInstance = null;
+	private static int statsFlushTickCounter = 0;
 
 	public BuildplateDimensionManager(@NotNull MinecraftServer server, @NotNull EventBusHelper eventBusHelper) {
 		this.server = server;
@@ -190,11 +192,22 @@ public class BuildplateDimensionManager {
 					}
 				}
 			});
-			ServerPlayConnectionEvents.DISCONNECT.register((handler, srv) -> {
-				ServerWorld world = handler.getPlayer().getServerWorld();
+			ServerPlayConnectionEvents.DISCONNECT.register((handler, minecraftServer) -> {
+				ServerPlayerEntity disconnected = handler.getPlayer();
+				ServerWorld world = disconnected.getServerWorld();
 				BuildplateDimensionManager manager = activeInstance;
-				if (manager != null && manager.getAdventureRuntime(world) != null) {
-					MultiplayerUpdatePayload.broadcastForWorld(world, handler.getPlayer());
+				if (manager != null) {
+					PlayerSessionStatsTracker.flushPlayer(disconnected, manager.eventBusHelper);
+					if (manager.getAdventureRuntime(world) != null) {
+						MultiplayerUpdatePayload.broadcastForWorld(world, disconnected);
+					}
+				}
+			});
+			ServerTickEvents.END_SERVER_TICK.register(minecraftServer -> {
+				BuildplateDimensionManager manager = activeInstance;
+				if (manager != null && ++statsFlushTickCounter >= 600) {
+					statsFlushTickCounter = 0;
+					PlayerSessionStatsTracker.flushAll(manager.eventBusHelper);
 				}
 			});
 			ServerTickEvents.END_WORLD_TICK.register(world -> {
@@ -226,15 +239,21 @@ public class BuildplateDimensionManager {
 			ServerLivingEntityEvents.AFTER_DEATH.register((entity, damageSource) -> {
 				if (entity.getWorld() instanceof ServerWorld serverWorld) {
 					BuildplateDimensionManager manager = activeInstance;
-					AdventureRuntime runtime = manager != null ? manager.getAdventureRuntime(serverWorld) : null;
+					if (manager == null) {
+						return;
+					}
+					AdventureRuntime runtime = manager.getAdventureRuntime(serverWorld);
 					if (runtime != null) {
 						runtime.onEntityKilled(entity);
-						if (!(entity instanceof ServerPlayerEntity)) {
-							Entity attacker = damageSource.getAttacker();
-							if (!(attacker instanceof ServerPlayerEntity)) {
-								attacker = entity.getPrimeAdversary();
-							}
-							if (attacker instanceof ServerPlayerEntity killer) {
+					}
+					if (!(entity instanceof ServerPlayerEntity)) {
+						Entity attacker = damageSource.getAttacker();
+						if (!(attacker instanceof ServerPlayerEntity)) {
+							attacker = entity.getPrimeAdversary();
+						}
+						if (attacker instanceof ServerPlayerEntity killer) {
+							PlayerSessionStatsTracker.recordMobKilled(killer);
+							if (runtime != null) {
 								String killerPlayerId = ((EarthPlayer) killer).getEarthPlayerId();
 								String worldPath = serverWorld.getRegistryKey().getValue().getPath();
 								if (killerPlayerId != null && !killerPlayerId.isEmpty() && worldPath.startsWith("buildplate_")) {
@@ -245,8 +264,8 @@ public class BuildplateDimensionManager {
 										try {
 											helper.doRequestSync(CENTRAL_QUEUE, "adventureMobKilled",
 													new AdventureMobKilledRequest(instanceId, killerPlayerId, entityId));
-										} catch (Exception e) {
-											Main.LOGGER.warn("Failed to report adventure mob kill {} for instance {}", entityId, instanceId, e);
+										} catch (Exception exception) {
+											Main.LOGGER.warn("Failed to report adventure mob kill {} for instance {}", entityId, instanceId, exception);
 										}
 									});
 								}
@@ -429,6 +448,8 @@ public class BuildplateDimensionManager {
 			Main.LOGGER.warn("Error while disconnecting players before unloading instance " + request.instanceId(), e);
 		}
 
+		PlayerSessionStatsTracker.flushInstance(request.instanceId(), this.eventBusHelper);
+
 		if (request.save() && context.saveEnabled()) {
 			saveBuildplate(request.instanceId());
 		}
@@ -595,6 +616,7 @@ public class BuildplateDimensionManager {
 	}
 
 	public void close() {
+		PlayerSessionStatsTracker.flushAllSync(this.eventBusHelper);
 		if (activeInstance == this) {
 			activeInstance = null;
 		}
